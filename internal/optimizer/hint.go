@@ -234,7 +234,21 @@ func resolveModule(a *asar.Archive, files map[string]bool, importer, spec string
 		return ""
 	}
 	if strings.HasPrefix(spec, "#") {
-		return resolvePackageImport(a, files, importer, spec)
+		seen := make(map[string]bool)
+		for strings.HasPrefix(spec, "#") {
+			if seen[spec] {
+				return ""
+			}
+			seen[spec] = true
+			dir, target := packageImportTarget(a, files, importer, spec)
+			if target == "" {
+				return ""
+			}
+			if strings.HasPrefix(target, "./") {
+				return resolveFileOrDirectory(a, files, path.Join(dir, target))
+			}
+			spec = target
+		}
 	}
 	var bases []string
 	if strings.HasPrefix(spec, ".") || strings.HasPrefix(spec, "/") {
@@ -313,7 +327,7 @@ func conditionalTarget(value any, key string) string {
 		var bestItem any
 		for pattern, item := range v {
 			star := strings.IndexByte(pattern, '*')
-			if star < 0 || !strings.HasPrefix(key, pattern[:star]) || !strings.HasSuffix(key, pattern[star+1:]) {
+			if star < 0 || len(key) < len(pattern)-1 || !strings.HasPrefix(key, pattern[:star]) || !strings.HasSuffix(key, pattern[star+1:]) {
 				continue
 			}
 			if bestPattern == "" || star > strings.IndexByte(bestPattern, '*') || (star == strings.IndexByte(bestPattern, '*') && pattern < bestPattern) {
@@ -338,7 +352,7 @@ func conditionalTarget(value any, key string) string {
 	return ""
 }
 
-func resolvePackageImport(a *asar.Archive, files map[string]bool, importer, spec string) string {
+func packageImportTarget(a *asar.Archive, files map[string]bool, importer, spec string) (string, string) {
 	for dir := path.Dir(importer); ; dir = path.Dir(dir) {
 		manifest := path.Join(dir, "package.json")
 		if files[manifest] {
@@ -346,37 +360,35 @@ func resolvePackageImport(a *asar.Archive, files map[string]bool, importer, spec
 				Imports map[string]any `json:"imports"`
 			}
 			if data, err := a.ReadFile(manifest); err == nil && json.Unmarshal(data, &pkg) == nil {
-				if target := conditionalTarget(pkg.Imports, spec); target != "" {
-					if strings.HasPrefix(target, "./") {
-						return resolveFileOrDirectory(a, files, path.Join(dir, target))
-					}
-					if target != spec {
-						return resolveModule(a, files, importer, target)
-					}
-				}
+				return dir, conditionalTarget(pkg.Imports, spec)
 			}
-			return ""
+			break
 		}
 		if dir == "." || dir == "" || dir == "/" {
 			break
 		}
 	}
-	return ""
+	return "", ""
 }
 
 func resolveFileOrDirectory(a *asar.Archive, files map[string]bool, base string) string {
+	return resolvePackageMain(a, files, path.Clean(base), make(map[string]bool))
+}
+
+func resolvePackageMain(a *asar.Archive, files map[string]bool, base string, visited map[string]bool) string {
 	for _, candidate := range []string{base, base + ".js", base + ".cjs", base + ".mjs", base + ".json"} {
 		if files[candidate] {
 			return candidate
 		}
 	}
 	pkgName := path.Join(base, "package.json")
-	if files[pkgName] {
+	if files[pkgName] && !visited[pkgName] {
+		visited[pkgName] = true
 		var pkg struct {
 			Main string `json:"main"`
 		}
 		if data, err := a.ReadFile(pkgName); err == nil && json.Unmarshal(data, &pkg) == nil && pkg.Main != "" {
-			if found := resolveFileOrDirectory(a, files, path.Join(base, pkg.Main)); found != "" {
+			if found := resolvePackageMain(a, files, path.Join(base, pkg.Main), visited); found != "" {
 				return found
 			}
 		}

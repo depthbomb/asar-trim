@@ -5,6 +5,7 @@ Notable user-facing changes are documented here. This project follows
 
 ## Unreleased
 
+- Startup hints handle self-referencing package entry points and terminate when import aliases form a cycle.
 - Unread-file pruning requires at least one access-log path that matches the archive.
 - Interrupted backup replacements recover their original sidecar paths. Incomplete rollback or cleanup keeps its recovery journal for retry.
 - Dependency audits follow runtime peers and respect optional peer declarations and optional dependency overrides.

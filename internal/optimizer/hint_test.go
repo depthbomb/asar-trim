@@ -73,6 +73,26 @@ func TestOptimizeCanGenerateAndApplyHint(t *testing.T) {
 	}
 }
 
+func TestHintResolvesDirectoryMainAndImportAliases(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	mustWrite(t, filepath.Join(source, "package.json"), []byte(`{"main":".","imports":{"#entry":"#samus","#samus":"./samus.js"}}`))
+	mustWrite(t, filepath.Join(source, "index.js"), []byte(`require('#entry')`))
+	mustWrite(t, filepath.Join(source, "samus.js"), []byte("module.exports = 1"))
+	archive := filepath.Join(root, "app.asar")
+	if _, err := asar.Create(source, archive, asar.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(root, "startup.hint")
+	if _, err := GenerateHint(archive, HintOptions{Output: out}); err != nil {
+		t.Fatal(err)
+	}
+	hint, err := asar.ReadHint(out)
+	if err != nil || !slices.Equal(hint.Paths, []string{"package.json", "index.js", "samus.js"}) {
+		t.Fatalf("startup order: %v, %v", hint, err)
+	}
+}
+
 func TestGenerateHintDiscoversModernAndElectronReferences(t *testing.T) {
 	root := t.TempDir()
 	source := filepath.Join(root, "source")
