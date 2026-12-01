@@ -5,6 +5,7 @@ Notable user-facing changes are documented here. This project follows
 
 ## Unreleased
 
+- Forced backups reject archive targets that are directories or other non-regular files.
 - Startup hints handle self-referencing package entry points and terminate when import aliases form a cycle.
 - Unread-file pruning requires at least one access-log path that matches the archive.
 - Interrupted backup replacements recover their original sidecar paths. Incomplete rollback or cleanup keeps its recovery journal for retry.

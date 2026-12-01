@@ -125,6 +125,17 @@ func BackupTo(source, dest Pair, overwrite bool) (Pair, error) {
 		return dest, nil
 	}
 
+	if info, err := os.Lstat(dest.ArchivePath); err == nil {
+		if !info.Mode().IsRegular() {
+			return Pair{}, fmt.Errorf("archive: backup target %q must be a regular file", dest.ArchivePath)
+		}
+	} else if !os.IsNotExist(err) {
+		return Pair{}, err
+	}
+	if err := validateOptionalSidecar(dest.UnpackedPath); err != nil {
+		return Pair{}, err
+	}
+
 	stage, err := newStageFor(dest)
 	if err != nil {
 		return Pair{}, err

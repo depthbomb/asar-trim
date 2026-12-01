@@ -109,6 +109,17 @@ func TestBackupToRejectsSourceAliases(t *testing.T) {
 	}
 }
 
+func TestForcedBackupRequiresRegularArchiveTarget(t *testing.T) {
+	source := makePair(t, "archive", "sidecar")
+	dest := t.TempDir()
+	marker := filepath.Join(dest, "link.txt")
+	mustWrite(t, marker, "keep")
+	if _, err := BackupTo(source, Pair{ArchivePath: dest}, true); err == nil {
+		t.Fatal("accepted a directory as the backup archive")
+	}
+	assertFile(t, marker, "keep")
+}
+
 func TestStageCommitReplacesPairAndRemovesStaleSidecar(t *testing.T) {
 	target := makePair(t, "old", "old native")
 	stage, err := NewStage(target)
