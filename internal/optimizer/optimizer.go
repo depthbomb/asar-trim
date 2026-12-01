@@ -123,6 +123,9 @@ func analyzePair(pair archivefs.Pair, opts Options, p *policy) (Report, error) {
 		if traceErr != nil {
 			return Report{}, traceErr
 		}
+		if opts.RemoveUnread && len(trace.Paths) == 0 {
+			return Report{}, fmt.Errorf("remove-unread requires an access log with at least one path present in the archive")
+		}
 		for _, name := range trace.Paths {
 			readPaths[name] = true
 		}

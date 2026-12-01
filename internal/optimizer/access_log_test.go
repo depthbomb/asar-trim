@@ -73,3 +73,28 @@ func TestAnalyzeAccessLogsRequiresInput(t *testing.T) {
 		t.Fatal("missing logs accepted")
 	}
 }
+
+func TestRemoveUnreadRequiresMatchedPaths(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	mustWrite(t, filepath.Join(source, "samus.js"), []byte("main"))
+	archive := filepath.Join(root, "app.asar")
+	if _, err := asar.Create(source, archive, asar.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	log := filepath.Join(root, "reads.log")
+	mustWrite(t, log, []byte("missing.js\n"))
+	opts := Options{AccessLogs: []string{log}}
+	report, err := Analyze(archive, opts)
+	if err != nil || report.UnreachableFiles != 1 {
+		t.Fatalf("read-only audit: %+v, %v", report, err)
+	}
+	opts.RemoveUnread = true
+	opts.Output = filepath.Join(root, "output.asar")
+	if _, err := Optimize(archive, opts); err == nil {
+		t.Fatal("optimized with no matching reads")
+	}
+	if _, err := os.Stat(opts.Output); !os.IsNotExist(err) {
+		t.Fatalf("unexpected output: %v", err)
+	}
+}
