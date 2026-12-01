@@ -5,6 +5,7 @@ Notable user-facing changes are documented here. This project follows
 
 ## Unreleased
 
+- Package analysis reuses the open archive and skips content hashing for packages with no possible duplicate.
 - JSON compaction uses less memory and leaves package manifests with trailing invalid data untouched.
 
 ## [2.0.0] - 2026-08-25

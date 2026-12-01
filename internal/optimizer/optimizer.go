@@ -70,7 +70,7 @@ func analyzePair(pair archivefs.Pair, opts Options, p *policy) (Report, error) {
 		return Report{}, err
 	}
 	entries := a.Entries()
-	opportunities, opportunityErr := AnalyzeOpportunities(pair.ArchivePath, OpportunityOptions{
+	opportunityOpts := OpportunityOptions{
 		Target:            Target{Platform: opts.TargetPlatform, Arch: opts.TargetArch, Libc: opts.TargetLibc},
 		AuditDependencies: true,
 		ScanJunk:          true,
@@ -78,10 +78,11 @@ func analyzePair(pair archivefs.Pair, opts Options, p *policy) (Report, error) {
 		Locales:           opts.Locales,
 		PruneExtraneous:   opts.PruneExtraneous,
 		OmitOptional:      opts.OmitOptional,
-	})
-	if opportunityErr != nil {
-		return Report{}, opportunityErr
 	}
+	if err := opportunityOpts.validate(); err != nil {
+		return Report{}, err
+	}
+	opportunities := analyzeOpportunities(a, entries, opportunityOpts)
 	selectedCandidates := make(map[string]RemovalCandidate)
 	var targetCandidatePaths []string
 	var targetCandidateBytes int64

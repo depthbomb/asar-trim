@@ -145,20 +145,30 @@ type installedPackage struct {
 // AnalyzeOpportunities inspects an archive for target-specific, package-tree,
 // locale, and dependency junk opportunities. It never modifies the archive.
 func AnalyzeOpportunities(archivePath string, opts OpportunityOptions) (OpportunityReport, error) {
-	if opts.PruneLocales && len(opts.Locales) == 0 {
-		return OpportunityReport{}, errors.New("locale pruning requires at least one explicitly allowed locale")
-	}
-	var err error
-	if opts.Target, err = normalizeTarget(opts.Target); err != nil {
+	if err := opts.validate(); err != nil {
 		return OpportunityReport{}, err
 	}
+
 	a, err := asar.Open(archivePath)
 	if err != nil {
 		return OpportunityReport{}, err
 	}
 	defer a.Close()
 
-	entries := a.Entries()
+	return analyzeOpportunities(a, a.Entries(), opts), nil
+}
+
+func (opts *OpportunityOptions) validate() error {
+	if opts.PruneLocales && len(opts.Locales) == 0 {
+		return errors.New("locale pruning requires at least one explicitly allowed locale")
+	}
+
+	var err error
+	opts.Target, err = normalizeTarget(opts.Target)
+	return err
+}
+
+func analyzeOpportunities(a *asar.Archive, entries []asar.Entry, opts OpportunityOptions) OpportunityReport {
 	packages, rootManifest, rootFound, warnings := collectPackages(a, entries)
 	report := OpportunityReport{Warnings: warnings}
 	seen := map[string]bool{}
@@ -244,7 +254,7 @@ func AnalyzeOpportunities(archivePath string, opts OpportunityOptions) (Opportun
 	slices.SortFunc(report.Candidates, func(a, b RemovalCandidate) int { return strings.Compare(a.Path, b.Path) })
 	slices.SortFunc(report.PackageIssues, func(a, b PackageIssue) int { return strings.Compare(a.Root+a.Kind, b.Root+b.Kind) })
 	slices.Sort(report.MissingRuntime)
-	return report, nil
+	return report
 }
 
 // PlanResourceLocalePruning identifies Chromium locale .pak files outside an
@@ -341,18 +351,24 @@ func collectPackages(a *asar.Archive, entries []asar.Entry) ([]installedPackage,
 		}
 		packages = append(packages, installedPackage{root: rootPath, manifest: manifest})
 	}
+	byRoot := make(map[string]*installedPackage, len(packages))
 	for i := range packages {
-		for _, entry := range entries {
-			if entry.IsDir() || entry.Link != "" || !(entry.Path == packages[i].root || strings.HasPrefix(entry.Path, packages[i].root+"/")) {
-				continue
+		byRoot[packages[i].root] = &packages[i]
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || entry.Link != "" {
+			continue
+		}
+		for dir := path.Dir(entry.Path); dir != "."; dir = path.Dir(dir) {
+			if pkg := byRoot[dir]; pkg != nil {
+				pkg.files = append(pkg.files, entry)
+				pkg.size += entry.Size
+				break
 			}
-			// Exclude nested installed packages from their parent's content and size.
-			rel := strings.TrimPrefix(entry.Path, packages[i].root+"/")
-			if strings.Contains(rel, "/node_modules/") || strings.HasPrefix(rel, "node_modules/") {
-				continue
+			// A nested dependency without a manifest still has its own contents.
+			if path.Base(dir) == "node_modules" {
+				break
 			}
-			packages[i].files = append(packages[i].files, entry)
-			packages[i].size += entry.Size
 		}
 	}
 	return packages, root, rootFound, warnings
@@ -568,9 +584,22 @@ func resolveInstalled(byRoot map[string]*installedPackage, importer, name string
 }
 
 func duplicatePackages(a *asar.Archive, packages []installedPackage, warnings *[]string) []DuplicatePackageGroup {
+	type identity struct {
+		name, version string
+		size          int64
+	}
+	counts := make(map[identity]int, len(packages))
+	for _, pkg := range packages {
+		counts[identity{pkg.manifest.Name, pkg.manifest.Version, pkg.size}]++
+	}
+
 	type groupKey struct{ name, version, hash string }
 	groups := map[groupKey][]installedPackage{}
 	for _, pkg := range packages {
+		if counts[identity{pkg.manifest.Name, pkg.manifest.Version, pkg.size}] < 2 {
+			continue
+		}
+
 		h := sha256.New()
 		failed := false
 		for _, entry := range pkg.files {
