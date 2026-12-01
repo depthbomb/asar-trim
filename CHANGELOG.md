@@ -5,6 +5,7 @@ Notable user-facing changes are documented here. This project follows
 
 ## Unreleased
 
+- Dependency audits follow runtime peers and respect optional peer declarations and optional dependency overrides.
 - Target pruning keeps universal native prebuilds that include the requested architecture.
 - Smart unpacking preserves both the executable flag and the sidecar placement of native binaries.
 - Package analysis reuses the open archive and skips content hashing for packages with no possible duplicate.

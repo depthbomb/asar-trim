@@ -1,6 +1,7 @@
 package optimizer
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -148,6 +149,25 @@ func TestPackageLocaleIsDependencyScoped(t *testing.T) {
 	}
 	if got, ok := packageLocale("node_modules/moment/locale/fr.js"); !ok || got != "fr" {
 		t.Fatalf("got %q, %v", got, ok)
+	}
+}
+
+func TestAuditPeerAndOptionalDependencies(t *testing.T) {
+	root := packageManifest{Dependencies: map[string]string{"link": "1", "zelda": "1"}, OptionalDependencies: map[string]string{"zelda": "2"}}
+	var link packageManifest
+	if err := json.Unmarshal([]byte(`{"peerDependencies":{"samus":"1","kirby":"1","ness":"1"},"peerDependenciesMeta":{"kirby":{"optional":true},"ness":{"optional":true}}}`), &link); err != nil {
+		t.Fatal(err)
+	}
+	packages := []installedPackage{
+		{root: "node_modules/link", manifest: link}, {root: "node_modules/samus"},
+		{root: "node_modules/kirby"}, {root: "node_modules/zelda"},
+	}
+	issues, missing, reach := auditDependencyTree(packages, root)
+	if len(issues) != 0 || len(missing) != 0 {
+		t.Fatalf("unexpected issues %v or missing dependencies %v", issues, missing)
+	}
+	if reach["node_modules/samus"] != reachableRequired || reach["node_modules/kirby"] != reachableOptional || reach["node_modules/zelda"] != reachableOptional {
+		t.Fatalf("unexpected reachability %v", reach)
 	}
 }
 

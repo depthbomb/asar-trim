@@ -133,6 +133,10 @@ type packageManifest struct {
 	Libc                 []string          `json:"libc"`
 	Dependencies         map[string]string `json:"dependencies"`
 	OptionalDependencies map[string]string `json:"optionalDependencies"`
+	PeerDependencies     map[string]string `json:"peerDependencies"`
+	PeerDependenciesMeta map[string]struct {
+		Optional bool `json:"optional"`
+	} `json:"peerDependenciesMeta"`
 }
 
 type installedPackage struct {
@@ -525,12 +529,24 @@ func auditDependencyTree(packages []installedPackage, root packageManifest) ([]P
 		strength       int
 	}
 	queue := make([]request, 0, len(root.Dependencies)+len(root.OptionalDependencies))
-	for name := range root.Dependencies {
-		queue = append(queue, request{".", name, reachableRequired})
+	enqueue := func(importer string, manifest packageManifest, strength int) {
+		for name := range manifest.Dependencies {
+			if _, optional := manifest.OptionalDependencies[name]; !optional {
+				queue = append(queue, request{importer, name, strength})
+			}
+		}
+		for name := range manifest.OptionalDependencies {
+			queue = append(queue, request{importer, name, reachableOptional})
+		}
+		for name := range manifest.PeerDependencies {
+			peerStrength := strength
+			if manifest.PeerDependenciesMeta[name].Optional {
+				peerStrength = reachableOptional
+			}
+			queue = append(queue, request{importer, name, peerStrength})
+		}
 	}
-	for name := range root.OptionalDependencies {
-		queue = append(queue, request{".", name, reachableOptional})
-	}
+	enqueue(".", root, reachableRequired)
 	for len(queue) > 0 {
 		req := queue[0]
 		queue = queue[1:]
@@ -545,12 +561,7 @@ func auditDependencyTree(packages []installedPackage, root packageManifest) ([]P
 			continue
 		}
 		reachability[pkg.root] = req.strength
-		for name := range pkg.manifest.Dependencies {
-			queue = append(queue, request{pkg.root, name, req.strength})
-		}
-		for name := range pkg.manifest.OptionalDependencies {
-			queue = append(queue, request{pkg.root, name, reachableOptional})
-		}
+		enqueue(pkg.root, pkg.manifest, req.strength)
 	}
 	for _, pkg := range packages {
 		if reachability[pkg.root] == 0 {
