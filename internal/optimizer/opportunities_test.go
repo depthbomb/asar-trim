@@ -174,6 +174,16 @@ func TestIncompatiblePrebuildLibc(t *testing.T) {
 	}
 }
 
+func TestMultiArchPrebuild(t *testing.T) {
+	file := "node_modules/samus/prebuilds/darwin-x64+arm64/addon.node"
+	for _, arch := range []string{"x64", "arm64", "ia32"} {
+		_, incompatible := incompatiblePrebuild(file, Target{Platform: "darwin", Arch: arch})
+		if incompatible != (arch == "ia32") {
+			t.Errorf("incompatiblePrebuild(%q, %q) returned %v", file, arch, incompatible)
+		}
+	}
+}
+
 func TestNormalizeTargetRejectsTypos(t *testing.T) {
 	if _, err := normalizeTarget(Target{Platform: "windows"}); err == nil {
 		t.Fatal("unknown target platform accepted")

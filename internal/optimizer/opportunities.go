@@ -426,19 +426,20 @@ func incompatiblePrebuild(name string, target Target) (string, bool) {
 		if part != "prebuilds" || i+1 >= len(parts) {
 			continue
 		}
-		tag, _, _ := strings.Cut(parts[i+1], "+")
-		bits := strings.Split(tag, "-")
-		if len(bits) < 2 {
+		platform, archTag, ok := strings.Cut(parts[i+1], "-")
+		if !ok || !slices.Contains([]string{"win32", "linux", "darwin", "freebsd", "android"}, platform) {
 			return "", false
 		}
-		platform, arch := bits[0], bits[1]
-		knownPlatform := slices.Contains([]string{"win32", "linux", "darwin", "freebsd", "android"}, platform)
-		knownArch := slices.Contains([]string{"x64", "ia32", "arm64", "arm", "ppc64", "s390x", "riscv64"}, arch)
-		if !knownPlatform || !knownArch {
-			return "", false
+		arches := strings.Split(archTag, "+")
+		for _, arch := range arches {
+			if !slices.Contains([]string{"x64", "ia32", "arm64", "arm", "ppc64", "s390x", "riscv64"}, arch) {
+				return "", false
+			}
 		}
-		if (target.Platform != "" && platform != strings.ToLower(target.Platform)) || (target.Arch != "" && arch != strings.ToLower(target.Arch)) {
-			return fmt.Sprintf("native prebuild targets %s-%s, not %s-%s", platform, arch, target.Platform, target.Arch), true
+
+		if (target.Platform != "" && platform != strings.ToLower(target.Platform)) ||
+			(target.Arch != "" && !slices.Contains(arches, strings.ToLower(target.Arch))) {
+			return fmt.Sprintf("native prebuild targets %s-%s, requested target is %s-%s", platform, archTag, target.Platform, target.Arch), true
 		}
 		if target.Libc != "" && platform == "linux" {
 			base := strings.ToLower(path.Base(name))
