@@ -279,6 +279,9 @@ func TestOptimizeSmartUnpacksNativePayload(t *testing.T) {
 	if _, err := asar.Create(source, archive, asar.CreateOptions{}); err != nil {
 		t.Fatal(err)
 	}
+	if err := asar.AddFile(archive, filepath.Join(source, "native", "addon.node"), "native/addon.node", asar.AddOptions{Replace: true, Executable: true}); err != nil {
+		t.Fatal(err)
+	}
 	output := filepath.Join(root, "optimized.asar")
 	if _, err := Optimize(archive, Options{Profile: ProfileSafe, Verify: true, Output: output, SmartUnpack: true}); err != nil {
 		t.Fatal(err)
@@ -289,8 +292,8 @@ func TestOptimizeSmartUnpacksNativePayload(t *testing.T) {
 	}
 	defer a.Close()
 	entry, err := a.Entry("native/addon.node", false)
-	if err != nil || !entry.Unpacked {
-		t.Fatalf("native payload was not unpacked: %+v, %v", entry, err)
+	if err != nil || !entry.Unpacked || !entry.Executable {
+		t.Fatalf("native payload metadata: %+v, %v", entry, err)
 	}
 }
 

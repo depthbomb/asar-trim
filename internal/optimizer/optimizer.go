@@ -393,7 +393,7 @@ func Optimize(input string, opts Options) (Report, error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("create: %w", err)
 	}
-	if err := restoreExecutables(target.ArchivePath, executables); err != nil {
+	if err := restoreExecutables(target.ArchivePath, extracted, executables); err != nil {
 		return Report{}, err
 	}
 	built, openErr := asar.Open(target.ArchivePath)
@@ -541,21 +541,37 @@ func isDirectoryNotEmpty(err error) bool {
 	return errors.Is(err, fs.ErrExist) || strings.Contains(strings.ToLower(err.Error()), "not empty") || strings.Contains(strings.ToLower(err.Error()), "directory is not empty")
 }
 
-func restoreExecutables(archivePath string, entries []asar.Entry) error {
-	for _, entry := range entries {
-		a, err := asar.Open(archivePath)
+func restoreExecutables(archivePath, extracted string, entries []asar.Entry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+
+	a, err := asar.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	var missing []asar.Entry
+	for _, original := range entries {
+		entry, err := a.Entry(original.Path, false)
 		if err != nil {
+			_ = a.Close()
 			return err
 		}
-		data, readErr := a.ReadFile(entry.Path)
-		_ = a.Close()
-		if readErr != nil {
-			return readErr
+		if !entry.Executable {
+			missing = append(missing, entry)
 		}
-		if err := asar.AddReader(archivePath, entry.Path, strings.NewReader(string(data)), asar.AddOptions{Replace: true, Executable: true, Unpacked: entry.Unpacked}); err != nil {
+	}
+	if err := a.Close(); err != nil {
+		return err
+	}
+
+	for _, entry := range missing {
+		source := filepath.Join(extracted, filepath.FromSlash(entry.Path))
+		if err := asar.AddFile(archivePath, source, entry.Path, asar.AddOptions{Replace: true, Executable: true, Unpacked: entry.Unpacked}); err != nil {
 			return fmt.Errorf("restore executable metadata for %s: %w", entry.Path, err)
 		}
 	}
+
 	return nil
 }
 

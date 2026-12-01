@@ -5,6 +5,7 @@ Notable user-facing changes are documented here. This project follows
 
 ## Unreleased
 
+- Smart unpacking preserves both the executable flag and the sidecar placement of native binaries.
 - Package analysis reuses the open archive and skips content hashing for packages with no possible duplicate.
 - JSON compaction uses less memory and leaves package manifests with trailing invalid data untouched.
 
