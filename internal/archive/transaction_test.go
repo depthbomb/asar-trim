@@ -259,6 +259,29 @@ func TestRecoverInstalledJournalKeepsNewPair(t *testing.T) {
 	}
 }
 
+func TestRecoverJournalForBackupWithCustomSidecar(t *testing.T) {
+	source := makePair(t, "new", "new native")
+	target, err := Backup(source, ".bak", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Dir(target.ArchivePath)
+	stage := filepath.Join(dir, ".asar-trim-stage-samus.asar")
+	j := transactionJournal{
+		Version: 1, State: "installed", Target: target, HasNewUnpacked: true,
+		Stage:  Pair{ArchivePath: stage, UnpackedPath: stage + ".unpacked"},
+		Backup: Pair{ArchivePath: filepath.Join(dir, ".asar-trim-rollback-samus.asar"), UnpackedPath: filepath.Join(dir, ".asar-trim-rollback-samus.unpacked")},
+	}
+	if err := writeJournal(journalPath(target.ArchivePath), j); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Backup(source, ".bak", true); err != nil {
+		t.Fatal(err)
+	}
+	assertFile(t, target.ArchivePath, "new")
+	assertFile(t, filepath.Join(target.UnpackedPath, "addon.node"), "new native")
+}
+
 func TestCommitRollbackRestoresBothTargets(t *testing.T) {
 	target := makePair(t, "old archive", "old native")
 	stage := Pair{

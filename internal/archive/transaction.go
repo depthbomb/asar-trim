@@ -39,7 +39,10 @@ func Resolve(input string) (Pair, error) {
 	if info, statErr := os.Lstat(abs); statErr == nil && info.IsDir() {
 		recoveryArchive = filepath.Join(abs, "app.asar")
 	}
-	if err := recoverJournal(recoveryArchive); err != nil {
+	if !strings.EqualFold(filepath.Ext(recoveryArchive), ".asar") {
+		return Pair{}, fmt.Errorf("archive: %q does not have an .asar extension", recoveryArchive)
+	}
+	if err := recoverJournal(Pair{ArchivePath: recoveryArchive, UnpackedPath: recoveryArchive + ".unpacked"}); err != nil {
 		return Pair{}, fmt.Errorf("archive: recover interrupted transaction: %w", err)
 	}
 	info, err := os.Lstat(abs)
@@ -302,6 +305,9 @@ func (s *Stage) commit(expected *Fingerprint) error {
 	if s.committed {
 		return fmt.Errorf("archive: stage already committed")
 	}
+	if err := recoverJournal(s.target); err != nil {
+		return err
+	}
 	if err := validateStagedPair(s.pair); err != nil {
 		return err
 	}
@@ -323,7 +329,7 @@ func (s *Stage) commit(expected *Fingerprint) error {
 			return fmt.Errorf("archive: source changed before commit (expected %s, found %s)", expected.String(), actual.String())
 		}
 	}
-	if err := commitPair(s.pair, s.target); err != nil {
+	if err := commitPairJournaled(s.pair, s.target); err != nil {
 		return err
 	}
 	s.committed = true
@@ -497,13 +503,6 @@ func copyTreeContents(source, dest string) error {
 	})
 }
 
-func commitPair(stage, target Pair) error {
-	if err := recoverJournal(target.ArchivePath); err != nil {
-		return err
-	}
-	return commitPairJournaled(stage, target)
-}
-
 type transactionJournal struct {
 	Version        int    `json:"version"`
 	State          string `json:"state"`
@@ -543,12 +542,14 @@ func commitPairJournaled(stage, target Pair) error {
 		return err
 	}
 	rollback := func(commitErr error) error {
-		recoverErr := recoverPrepared(j)
+		if err := recoverPrepared(j); err != nil {
+			return errors.Join(commitErr, err)
+		}
 		removeErr := os.Remove(journalPath(target.ArchivePath))
 		if os.IsNotExist(removeErr) {
 			removeErr = nil
 		}
-		return errors.Join(commitErr, recoverErr, removeErr)
+		return errors.Join(commitErr, removeErr)
 	}
 	if _, err := os.Lstat(target.ArchivePath); err == nil {
 		if err := os.Rename(target.ArchivePath, archiveBackup); err != nil {
@@ -580,8 +581,9 @@ func commitPairJournaled(stage, target Pair) error {
 	}
 	// Once installed is durable, cleanup failures are recoverable housekeeping,
 	// not a failed commit. Resolve will finish cleanup from the journal.
-	_ = recoverInstalled(j)
-	_ = os.Remove(journalPath(target.ArchivePath))
+	if err := recoverInstalled(j); err == nil {
+		_ = os.Remove(journalPath(target.ArchivePath))
+	}
 	return nil
 }
 
@@ -633,8 +635,8 @@ func writeJournal(path string, journal transactionJournal) error {
 	return nil
 }
 
-func recoverJournal(archivePath string) error {
-	path := journalPath(archivePath)
+func recoverJournal(target Pair) error {
+	path := journalPath(target.ArchivePath)
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
 		return nil
@@ -646,13 +648,17 @@ func recoverJournal(archivePath string) error {
 	if err := json.Unmarshal(data, &journal); err != nil {
 		return err
 	}
-	if journal.Version != 1 || !validJournalPaths(journal, archivePath) {
+	if journal.Version != 1 || !validJournalPaths(journal, target) {
 		return fmt.Errorf("invalid transaction journal %q", path)
 	}
-	if journal.State == "installed" {
+	journal.Target = target
+	switch journal.State {
+	case "installed":
 		err = recoverInstalled(journal)
-	} else {
+	case "prepared":
 		err = recoverPrepared(journal)
+	default:
+		return fmt.Errorf("invalid transaction journal state %q", journal.State)
 	}
 	if err != nil {
 		return err
@@ -660,20 +666,29 @@ func recoverJournal(archivePath string) error {
 	return os.Remove(path)
 }
 
-func validJournalPaths(j transactionJournal, archivePath string) bool {
-	if !samePath(j.Target.ArchivePath, archivePath) || !samePath(j.Target.UnpackedPath, archivePath+".unpacked") {
+func validJournalPaths(j transactionJournal, target Pair) bool {
+	if !samePath(j.Target.ArchivePath, target.ArchivePath) || !samePath(j.Target.UnpackedPath, target.UnpackedPath) {
 		return false
 	}
-	dir := filepath.Dir(archivePath)
+
+	dir := filepath.Dir(target.ArchivePath)
+	if !samePath(j.Stage.UnpackedPath, j.Stage.ArchivePath+".unpacked") {
+		return false
+	}
 	for _, path := range []string{j.Stage.ArchivePath, j.Stage.UnpackedPath, j.Backup.ArchivePath, j.Backup.UnpackedPath} {
-		abs, err := filepath.Abs(path)
-		if err != nil || !samePath(filepath.Dir(abs), dir) {
+		if !filepath.IsAbs(path) || filepath.Clean(path) != path || !samePath(filepath.Dir(path), dir) ||
+			samePath(path, target.ArchivePath) || samePath(path, target.UnpackedPath) {
 			return false
 		}
 	}
-	return strings.HasPrefix(filepath.Base(j.Stage.ArchivePath), ".asar-trim-stage-") &&
-		strings.HasPrefix(filepath.Base(j.Backup.ArchivePath), ".asar-trim-rollback-") &&
-		strings.HasPrefix(filepath.Base(j.Backup.UnpackedPath), ".asar-trim-rollback-")
+	reserved := func(path, prefix, suffix string) bool {
+		base := filepath.Base(path)
+		return strings.HasPrefix(base, prefix) && strings.HasSuffix(base, suffix)
+	}
+
+	return reserved(j.Stage.ArchivePath, ".asar-trim-stage-", ".asar") &&
+		reserved(j.Backup.ArchivePath, ".asar-trim-rollback-", ".asar") &&
+		reserved(j.Backup.UnpackedPath, ".asar-trim-rollback-", ".unpacked")
 }
 
 func recoverPrepared(j transactionJournal) error {
@@ -809,7 +824,12 @@ func moveAside(path string, rename func(string, string) error) (string, error) {
 func samePath(a, b string) bool {
 	aa, errA := filepath.Abs(a)
 	bb, errB := filepath.Abs(b)
-	return errA == nil && errB == nil && strings.EqualFold(filepath.Clean(aa), filepath.Clean(bb))
+	if errA != nil || errB != nil {
+		return false
+	}
+
+	rel, err := filepath.Rel(aa, bb)
+	return err == nil && rel == "."
 }
 
 func pairPathsAlias(source, dest Pair) bool {
