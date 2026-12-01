@@ -165,44 +165,28 @@ func (p *policy) transformJSON(name string, input []byte) ([]byte, string, error
 	if !p.opts.MinifyJSON && !(p.opts.PrunePackage && isPackage) {
 		return input, "", nil
 	}
-	dec := json.NewDecoder(bytes.NewReader(input))
-	dec.UseNumber()
-	var value any
-	if err := dec.Decode(&value); err != nil {
-		return input, "", nil
-	}
-	if dec.Decode(new(any)) == nil {
-		return input, "", nil
-	}
-	reason := "minified JSON"
-	pruned := false
+
 	if p.opts.PrunePackage && isPackage {
-		if object, ok := value.(map[string]any); ok {
+		var object map[string]json.RawMessage
+		if json.Unmarshal(input, &object) == nil {
+			size := len(object)
 			for _, key := range packageKeys(p.opts.Profile) {
-				if _, exists := object[key]; exists {
-					delete(object, key)
-					pruned = true
-				}
+				delete(object, key)
 			}
-			reason = "minified and pruned package metadata"
+
+			if len(object) < size {
+				out, err := json.Marshal(object)
+				return out, "minified and pruned package metadata", err
+			}
 		}
 	}
-	var out []byte
-	var err error
-	if pruned {
-		out, err = json.Marshal(value)
-	} else {
-		var compact bytes.Buffer
-		err = json.Compact(&compact, input)
-		out = compact.Bytes()
-	}
-	if err != nil {
-		return input, "", err
-	}
-	if bytes.Equal(out, input) {
+
+	var compact bytes.Buffer
+	if err := json.Compact(&compact, input); err != nil || compact.Len() == len(input) {
 		return input, "", nil
 	}
-	return out, reason, nil
+
+	return compact.Bytes(), "minified JSON", nil
 }
 
 func packageKeys(profile Profile) []string {

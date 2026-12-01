@@ -183,6 +183,15 @@ func TestTransformPrunesPackageJSONConservatively(t *testing.T) {
 func TestTransformLeavesInvalidAndDisabledJSONUntouched(t *testing.T) {
 	t.Parallel()
 
+	t.Run("trailing invalid package data", func(t *testing.T) {
+		p := policy{opts: Options{PrunePackage: true}}
+		input := `{"devDependencies":{}} trailing`
+		got, reason, err := p.transform("package.json", []byte(input))
+		if err != nil || reason != "" || string(got) != input {
+			t.Fatalf("transform returned %q, %q, %v", got, reason, err)
+		}
+	})
+
 	t.Run("invalid JSON is a non-fatal no-op", func(t *testing.T) {
 		p, err := newPolicy(Options{Profile: ProfileSafe, MinifyJSON: true})
 		if err != nil {

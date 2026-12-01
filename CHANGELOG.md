@@ -3,6 +3,10 @@
 Notable user-facing changes are documented here. This project follows
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- JSON compaction uses less memory and leaves package manifests with trailing invalid data untouched.
+
 ## [2.0.0] - 2026-08-25
 
 ### Added
