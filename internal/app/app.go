@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 
+	archivefs "github.com/depthbomb/asar-trim/internal/archive"
 	"github.com/depthbomb/asar-trim/internal/optimizer"
 	"github.com/urfave/cli/v3"
 )
@@ -315,6 +316,11 @@ func policyFlags() []cli.Flag {
 func writeRecommendationsFile(name string, force bool, report optimizer.Report) error {
 	if name == "" {
 		return nil
+	}
+	for _, archive := range []string{report.Archive, report.Output} {
+		if err := archivefs.CheckAuxiliaryPath(name, archive); err != nil {
+			return err
+		}
 	}
 	flags := os.O_WRONLY | os.O_CREATE
 	if force {

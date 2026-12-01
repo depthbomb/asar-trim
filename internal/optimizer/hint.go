@@ -44,6 +44,9 @@ func generateHintPair(pair archivefs.Pair, opts HintOptions) (HintReport, error)
 	if err != nil {
 		return HintReport{}, err
 	}
+	if err := archivefs.CheckAuxiliaryPath(out, pair.ArchivePath); err != nil {
+		return HintReport{}, err
+	}
 	a, err := asar.Open(pair.ArchivePath)
 	if err != nil {
 		return HintReport{}, err

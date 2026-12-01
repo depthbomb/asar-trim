@@ -55,3 +55,33 @@ func TestForcedGeneratedHintPreservesExistingFileWhenOptimizationFails(t *testin
 		t.Fatalf("existing hint = %q, %v", data, readErr)
 	}
 }
+
+func TestHintOutputCannotReplaceSourceArchive(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "source")
+	mustWrite(t, filepath.Join(source, "index.js"), []byte("module.exports = 1"))
+	archive := filepath.Join(root, "app.asar")
+	if _, err := asar.Create(source, archive, asar.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	output := filepath.Join(root, "optimized.asar")
+	if _, err := GenerateHint(archive, HintOptions{Output: archive, Force: true}); err == nil {
+		t.Fatal("accepted archive as a static hint destination")
+	}
+	if _, err := Optimize(archive, Options{GenerateHint: archive, ForceHint: true, Output: output}); err == nil {
+		t.Fatal("accepted archive as a generated hint destination")
+	}
+	log := filepath.Join(root, "reads.log")
+	mustWrite(t, log, []byte("index.js\n"))
+	if _, err := GenerateHint(archive, HintOptions{Output: archive, Force: true, AccessLogs: []string{log}}); err == nil {
+		t.Fatal("accepted archive as a runtime hint destination")
+	}
+	a, err := asar.Open(archive)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer a.Close()
+	if err := a.VerifyAll(); err != nil {
+		t.Fatal(err)
+	}
+}

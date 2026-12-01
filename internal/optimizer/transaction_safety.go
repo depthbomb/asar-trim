@@ -2,6 +2,7 @@ package optimizer
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -25,6 +26,11 @@ func prepareGeneratedHint(source archivefs.Pair, opts Options) (*generatedHintSt
 	target, err := filepath.Abs(opts.GenerateHint)
 	if err != nil {
 		return nil, "", err
+	}
+	for _, archive := range []string{source.ArchivePath, opts.Output} {
+		if err := archivefs.CheckAuxiliaryPath(target, archive); err != nil {
+			return nil, "", err
+		}
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return nil, "", err
@@ -65,9 +71,12 @@ func (s *generatedHintStage) commit() error {
 	if s == nil {
 		return nil
 	}
-	if _, err := os.Lstat(s.target); err == nil {
+	if info, err := os.Lstat(s.target); err == nil {
 		if !s.force {
 			return &fs.PathError{Op: "generate hint", Path: s.target, Err: fs.ErrExist}
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("hint output %q must be a regular file", s.target)
 		}
 		f, createErr := os.CreateTemp(filepath.Dir(s.target), ".asar-trim-hint-rollback-*")
 		if createErr != nil {

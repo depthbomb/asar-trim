@@ -104,6 +104,9 @@ func GenerateAccessLogHint(input string, logFiles []string, output string, force
 	if output == "" {
 		return HintReport{}, trace, errors.New("hint output path is required")
 	}
+	if err := archivefs.CheckAuxiliaryPath(out, trace.Archive); err != nil {
+		return HintReport{}, trace, err
+	}
 	if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
 		return HintReport{}, trace, err
 	}
