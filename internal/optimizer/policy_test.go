@@ -105,6 +105,21 @@ func TestPolicyRejectsUnknownProfile(t *testing.T) {
 	}
 }
 
+func TestKeepGlobMatchesUnicodeAndWildcardsInAlternatives(t *testing.T) {
+	p, err := newPolicy(Options{KeepPatterns: []string{"assets/世界/{samus-*.js,link?.css}"}, RemovePatterns: []string{"assets/**"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"assets/世界/samus-runtime.js", "assets/世界/link2.css"} {
+		if got := p.decide(name); got.Action != ActionKeep {
+			t.Errorf("%q matched %v", name, got)
+		}
+	}
+	if got := p.decide("assets/世界/link22.css"); got.Action != ActionRemove {
+		t.Errorf("unexpected keep: %v", got)
+	}
+}
+
 func TestTransformMinifiesJSON(t *testing.T) {
 	t.Parallel()
 

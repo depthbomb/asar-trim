@@ -219,6 +219,7 @@ func compileGlobs(patterns []string) ([]*regexp.Regexp, error) {
 func compileGlob(pattern string) (*regexp.Regexp, error) {
 	pattern = normalizePath(pattern)
 	var b strings.Builder
+	braceDepth := 0
 	b.WriteByte('^')
 	for i := 0; i < len(pattern); i++ {
 		switch pattern[i] {
@@ -237,24 +238,31 @@ func compileGlob(pattern string) (*regexp.Regexp, error) {
 		case '?':
 			b.WriteString("[^/]")
 		case '{':
-			end := strings.IndexByte(pattern[i+1:], '}')
-			if end < 0 {
-				return nil, fmt.Errorf("unclosed brace in %q", pattern)
-			}
-			end += i + 1
-			parts := strings.Split(pattern[i+1:end], ",")
 			b.WriteString("(?:")
-			for j, part := range parts {
-				if j > 0 {
-					b.WriteByte('|')
-				}
-				b.WriteString(regexp.QuoteMeta(part))
+			braceDepth++
+		case ',':
+			if braceDepth > 0 {
+				b.WriteByte('|')
+			} else {
+				b.WriteByte(',')
 			}
-			b.WriteByte(')')
-			i = end
+		case '}':
+			if braceDepth > 0 {
+				b.WriteByte(')')
+				braceDepth--
+			} else {
+				b.WriteString(`\}`)
+			}
 		default:
-			b.WriteString(regexp.QuoteMeta(string(pattern[i])))
+			start := i
+			for i+1 < len(pattern) && !strings.ContainsRune("*?{},", rune(pattern[i+1])) {
+				i++
+			}
+			b.WriteString(regexp.QuoteMeta(pattern[start : i+1]))
 		}
+	}
+	if braceDepth != 0 {
+		return nil, fmt.Errorf("unclosed brace in %q", pattern)
 	}
 	b.WriteByte('$')
 	return regexp.Compile(b.String())
